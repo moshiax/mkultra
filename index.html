@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>mkultra</title>
+<title>MKULTRA ::ONLINE</title>
 
 <style>
 html, body {
@@ -125,6 +125,11 @@ const CONFIG = {
 			flickerSpeed: () => 0.12 + Math.random() * 0.1
 		},
 
+		hueShift: {
+			enabled: true,
+			speed: () => 25
+		},
+
 		modalHueRotate: () => 360,
 
 		image: {
@@ -145,6 +150,16 @@ const CONFIG = {
 			text: "MKULTRA BROADCAST :: PULSE WIDTH MODULATION ACTIVE :: DO NOT ADJUST YOUR SET :: ",
 			speed: () => 16
 		}
+	},
+
+	consoleNoise: {
+		enabled: true,
+		interval: () => 40 + Math.random() * 300,
+		length: () => 20 + Math.random() * 80,
+		glitchChance: 0.35,
+		methods: ["log", "warn", "error", "info"],
+		chars:
+			"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789░▒▓█@#$%^&*()[]{}<>?/\\|~±§¤µΩλπ∆░▒▓█"
 	},
 
 	glitch: {
@@ -184,6 +199,19 @@ function applyEffects() {
 		}`
 		document.head.appendChild(s)
 	}
+	if (CONFIG.effects.hueShift.enabled) {
+		const hs = document.createElement("style")
+		hs.textContent = `
+		body {
+			animation: hueShift ${CONFIG.util.val(CONFIG.effects.hueShift.speed)}s linear infinite;
+		}
+
+		@keyframes hueShift {
+			from { filter: hue-rotate(0deg) }
+			to { filter: hue-rotate(360deg) }
+		}`
+		document.head.appendChild(hs)
+	}
 
 	const marquee = document.getElementById("marquee")
 	const text = document.getElementById("marqueeText")
@@ -217,6 +245,7 @@ async function getValidImgurImageWithUrl() {
 	function load(url) {
 		return new Promise((res, rej) => {
 			const i = new Image()
+			i.referrerPolicy = "no-referrer"
 			i.crossOrigin = "anonymous"
 			i.onload = () =>
 				i.naturalWidth >= 100 &&
@@ -343,6 +372,7 @@ async function checkImageLoad(image) {
 
 	img.src = await glitchImageSafe(image)
 	applyImageEffects(img)
+	playRandomSample()
 }
 
 async function populateImageGrid() {
@@ -363,9 +393,176 @@ async function populateImageGrid() {
 	fillImageQueue()
 }
 
+let audioContext
 
-document.getElementById("startBtn").onclick = () => {
+let noiseNode
+let noiseGainNode
+
+let uvbNode
+let uvbGainNode
+let uvbBuffer
+
+let sampleNodes = []
+
+const whiteNoiseVolume = 0.010
+const uvbVolume = 0.05
+const sampleVolume = 2
+
+const SOUND_CONFIG = {
+	path: "sounds/",
+	min: 1,
+	max: 6,
+	volume: 1
+}
+
+async function initAudio() {
+	if (!audioContext) {
+		audioContext = new (window.AudioContext || window.webkitAudioContext)()
+	}
+
+	const r = await fetch("uvb76.mp3")
+	if (!r.ok) throw new Error("UVB load failed")
+
+	uvbBuffer = await audioContext.decodeAudioData(await r.arrayBuffer())
+}
+
+function createWhiteNoise() {
+	const bufferSize = audioContext.sampleRate * 2
+	const buffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate)
+	const data = buffer.getChannelData(0)
+
+	for (let i = 0; i < bufferSize; i++) {
+		data[i] = Math.random() * 2 - 1
+	}
+
+	noiseNode = audioContext.createBufferSource()
+	noiseNode.buffer = buffer
+	noiseNode.loop = true
+
+	noiseGainNode = audioContext.createGain()
+	noiseGainNode.gain.value = whiteNoiseVolume
+
+	noiseNode.connect(noiseGainNode)
+	noiseGainNode.connect(audioContext.destination)
+
+	noiseNode.start()
+}
+
+function playUVB() {
+	if (!uvbBuffer || uvbNode) return
+
+	uvbNode = audioContext.createBufferSource()
+	uvbNode.buffer = uvbBuffer
+	uvbNode.loop = true
+
+	uvbGainNode = audioContext.createGain()
+	uvbGainNode.gain.value = uvbVolume
+
+	uvbNode.connect(uvbGainNode)
+	uvbGainNode.connect(audioContext.destination)
+
+	uvbNode.start()
+}
+
+async function playRandomSample() {
+	if (!audioContext) return
+	const array = new Uint32Array(1);
+	crypto.getRandomValues(array);
+	if (array[0] / (0xFFFFFFFF + 1) > 0.5) return;
+
+	const id =
+		SOUND_CONFIG.min +
+		Math.floor(Math.random() * (SOUND_CONFIG.max - SOUND_CONFIG.min + 1))
+
+	const url = `${SOUND_CONFIG.path}${id}.mp3`
+
+	try {
+		const r = await fetch(url)
+		if (!r.ok) throw new Error("HTTP " + r.status)
+
+		const buf = await audioContext.decodeAudioData(await r.arrayBuffer())
+
+		const node = audioContext.createBufferSource()
+		node.buffer = buf
+		node.loop = true
+
+		const gain = audioContext.createGain()
+		gain.gain.value = sampleVolume
+
+		node.connect(gain)
+		gain.connect(audioContext.destination)
+
+		node.start()
+
+		sampleNodes.push(node)
+
+		if (sampleNodes.length > 4) {
+			const old = sampleNodes.shift()
+			try { old.stop() } catch {}
+		}
+	} catch {
+	}
+}
+
+function startConsoleNoise() {
+	if (!CONFIG.consoleNoise.enabled) return
+
+	const cssColors = [
+		"#00ff9c", "#ff0040", "#00ccff",
+		"#ffaa00", "#ff00ff", "#ffffff"
+	]
+
+	;(function spam() {
+		const m =
+			CONFIG.consoleNoise.methods[
+				Math.random() * CONFIG.consoleNoise.methods.length | 0
+			]
+
+		const text = corruptString(
+			CONFIG.util.val(CONFIG.consoleNoise.length),
+			CONFIG.consoleNoise.glitchChance,
+			CONFIG.consoleNoise.chars
+		)
+
+		const color =
+			cssColors[Math.random() * cssColors.length | 0]
+
+		try {
+			console[m](
+				`%c${text}`,
+				`color:${color};font-family:monospace;white-space:pre`
+			)
+		} catch {
+			console.log(text)
+		}
+
+		setTimeout(spam, CONFIG.util.val(CONFIG.consoleNoise.interval))
+	})()
+}
+
+function corruptString(len, chance, chars) {
+	let out = ""
+	for (let i = 0; i < len; i++) {
+		if (Math.random() < chance) {
+			out += chars[Math.random() * chars.length | 0]
+		} else {
+			out += " "
+		}
+	}
+	return out
+}
+
+
+document.getElementById("startBtn").onclick = async () => {
 	document.getElementById("startScreen").remove()
+
+	await initAudio()
+	await audioContext.resume()
+
+	createWhiteNoise()
+	playUVB()
+	startConsoleNoise()
+
 	applyEffects()
 	fillImageQueue()
 	populateImageGrid()
