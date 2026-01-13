@@ -59,32 +59,63 @@ html, body {
 	background: #000;
 	border-top: 1px solid #00ff9c;
 	font-size: 12px;
+	display: none;
 }
 
 .marquee span {
 	display: inline-block;
 	padding-left: 100%;
 }
+
+.start-screen {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: #000;
+	z-index: 20000;
+}
+
+.start-screen button {
+	background: none;
+	border: 1px solid #00ff9c;
+	color: #00ff9c;
+	font-family: inherit;
+	font-size: 16px;
+	padding: 20px 40px;
+	cursor: pointer;
+	letter-spacing: 2px;
+}
+
+.start-screen button:hover {
+	background: #00ff9c;
+	color: #000;
+}
 </style>
 </head>
 
 <body>
 
+<div class="start-screen" id="startScreen">
+	<button id="startBtn">START NEUROLINGUISTIC PROGRAMMING</button>
+</div>
+
 <div class="container">
 	<div id="imageGrid" class="image-grid"></div>
 </div>
 
-<div class="marquee">
+<div class="marquee" id="marquee">
 	<span id="marqueeText"></span>
 </div>
 
 <script src="glitch-canvas-browser.js"></script>
 <script>
+/* ================= CONFIG ================= */
 
 const CONFIG = {
 	util: {
-		val: v => typeof v === "function" ? v() : v,
-		random: (a, b) => () => a + Math.random() * (b - a)
+		val: v => typeof v === "function" ? v() : v
 	},
 
 	effects: {
@@ -98,7 +129,7 @@ const CONFIG = {
 
 		image: {
 			warp: {
-				scale: () => 1 + Math.random() * 1,
+				scale: () => 1 + Math.random(),
 				skew: () => Math.random() * 1.5,
 				speed: () => 1 + Math.random()
 			},
@@ -124,8 +155,9 @@ const CONFIG = {
 	}
 }
 
+/* ================= EFFECTS ================= */
+
 function applyEffects() {
-	/* scanlines */
 	if (CONFIG.effects.scanlines.enabled) {
 		const s = document.createElement("style")
 		s.textContent = `
@@ -153,10 +185,12 @@ function applyEffects() {
 		document.head.appendChild(s)
 	}
 
-	/* marquee */
-	const m = document.getElementById("marqueeText")
-	m.textContent = CONFIG.effects.marquee.text
-	m.style.animation = `marquee ${CONFIG.util.val(CONFIG.effects.marquee.speed)}s linear infinite`
+	const marquee = document.getElementById("marquee")
+	const text = document.getElementById("marqueeText")
+	marquee.style.display = "block"
+	text.textContent = CONFIG.effects.marquee.text
+	text.style.animation =
+		`marquee ${CONFIG.util.val(CONFIG.effects.marquee.speed)}s linear infinite`
 
 	const ms = document.createElement("style")
 	ms.textContent = `
@@ -167,9 +201,12 @@ function applyEffects() {
 	document.head.appendChild(ms)
 }
 
+/* ================= IMAGE LOGIC ================= */
+
 const QUEUE_SIZE = 20
 let imageQueue = []
 let modal = null
+let timer = null
 
 async function getValidImgurImageWithUrl() {
 	function generateUrl() {
@@ -184,9 +221,7 @@ async function getValidImgurImageWithUrl() {
 			i.onload = () =>
 				i.naturalWidth >= 100 &&
 				i.naturalHeight >= 100 &&
-				i.naturalWidth !== 161
-					? res(i)
-					: rej()
+				i.naturalWidth !== 161 ? res(i) : rej()
 			i.onerror = rej
 			i.src = url
 		})
@@ -265,36 +300,24 @@ function applyImageEffects(img) {
 		 drop-shadow(${f.filters.glow1})
 		 drop-shadow(${f.filters.glow2})`
 
-	let currentScale = 1
-
-	function drift() {
-		const targetScale =
-			currentScale + Math.abs(CONFIG.util.val(f.warp.scale) - 1)
-
+	let scale = 1
+	;(function drift() {
+		const t = scale + Math.abs(CONFIG.util.val(f.warp.scale) - 1)
 		const skew = CONFIG.util.val(f.warp.skew)
 		const speed = CONFIG.util.val(f.warp.speed)
-
 		img.animate(
 			[
-				{ transform: `scale(${currentScale}) skewX(0deg)` },
-				{ transform: `scale(${targetScale}) skewX(${skew}deg)` }
+				{ transform: `scale(${scale}) skewX(0deg)` },
+				{ transform: `scale(${t}) skewX(${skew}deg)` }
 			],
-			{
-				duration: speed * 1000,
-				fill: "forwards",
-				easing: "linear"
-			}
+			{ duration: speed * 1000, fill: "forwards" }
 		)
-
-		currentScale = targetScale
+		scale = t
 		setTimeout(drift, speed * 1000)
-	}
-
-	drift()
+	})()
 }
 
 async function checkImageLoad(image) {
-	document.title = image.src.split("/").pop() + " :: MKULTRA"
 	if (modal) modal.remove()
 
 	modal = document.createElement("div")
@@ -303,7 +326,8 @@ async function checkImageLoad(image) {
 		`hue ${CONFIG.util.val(CONFIG.effects.modalHueRotate)}s linear infinite`
 
 	const s = document.createElement("style")
-	s.textContent = `@keyframes hue {
+	s.textContent = `
+	@keyframes hue {
 		from { filter: hue-rotate(0deg) }
 		to { filter: hue-rotate(360deg) }
 	}`
@@ -340,21 +364,13 @@ async function populateImageGrid() {
 }
 
 
-let paused = false
-document.addEventListener("keydown", e => {
-	if (e.code === "Space") {
-		e.preventDefault()
-		paused = !paused
-	}
-})
-applyEffects()
-fillImageQueue()
-populateImageGrid()
-
-setInterval(() => {
-	if (!paused) populateImageGrid()
-}, 2000)
-
+document.getElementById("startBtn").onclick = () => {
+	document.getElementById("startScreen").remove()
+	applyEffects()
+	fillImageQueue()
+	populateImageGrid()
+	timer = setInterval(populateImageGrid, 2000)
+}
 </script>
 
 </body>
